@@ -356,13 +356,13 @@ cmd_prepare() {
     local listing
     # ISO do Windows e UDF: bsdtar pode enxergar so README.TXT; 7z le UDF.
     listing="$(7z l "$ISO_FILE" 2>/dev/null || true)"
-    if ! echo "$listing" | grep -qi "$BOOT_EFI"; then
+    if ! grep -qi "$BOOT_EFI" <<<"$listing"; then
       listing="$(bsdtar -tf "$ISO_FILE" 2>/dev/null || true)"
     fi
     if [ -n "$listing" ]; then
-      echo "$listing" | grep -qi "efi/boot/$BOOT_EFI" \
+      grep -qi "efi/boot/$BOOT_EFI" <<<"$listing" \
         || die "ISO sem $BOOT_EFI - nao e ISO $ARCH bootavel (ISO da arquitetura errada?)"
-      echo "$listing" | grep -qiE 'sources/install\.(wim|esd)' \
+      grep -qiE 'sources/install\.(wim|esd)' <<<"$listing" \
         || die "ISO sem sources/install.wim|esd"
       log "ISO $ARCH bootavel confirmada ($BOOT_EFI + install.wim/esd)."
     else
