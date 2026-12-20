@@ -66,7 +66,17 @@ cp "/boot/vmlinuz-$KVER" /boot/winarm/vmlinuz
 ( cd "$ROOTFS" && find . -print0 | cpio --null -o -H newc 2>/dev/null | gzip -9 ) > /boot/winarm/initrd.img
 ls -lh /boot/winarm/
 
-ROOT_UUID="$(blkid -s UUID -o value /dev/sda1)"
+# /boot pode ser particao separada (Oracle Ubuntu 24.04: sda16); o GRUB
+# precisa do UUID da particao que contem /boot/winarm e do caminho nela.
+BOOT_SRC="$(findmnt -no SOURCE /boot 2>/dev/null || true)"
+if [ -n "$BOOT_SRC" ] && [ "$BOOT_SRC" != "$(findmnt -no SOURCE /)" ]; then
+  ROOT_UUID="$(blkid -s UUID -o value "$BOOT_SRC")"
+  WINARM_PREFIX="/winarm"
+else
+  ROOT_UUID="$(blkid -s UUID -o value "$(findmnt -no SOURCE /)")"
+  WINARM_PREFIX="/boot/winarm"
+fi
+echo "GRUB stage: uuid=$ROOT_UUID prefixo=$WINARM_PREFIX"
 cat > /etc/grub.d/40_winarm <<EOF
 #!/bin/sh
 exec tail -n +3 \$0
@@ -74,15 +84,15 @@ menuentry 'Oracle WinARM stage (dryrun)' --id winarm-dryrun {
     insmod part_gpt
     insmod ext2
     search --no-floppy --fs-uuid --set=root $ROOT_UUID
-    linux /boot/winarm/vmlinuz console=tty0 console=ttyAMA0,115200 winarm_mode=dryrun winarm_arch=$ARCH
-    initrd /boot/winarm/initrd.img
+    linux $WINARM_PREFIX/vmlinuz console=tty0 console=ttyAMA0,115200 winarm_mode=dryrun winarm_arch=$ARCH
+    initrd $WINARM_PREFIX/initrd.img
 }
 menuentry 'Oracle WinARM stage (INSTALL)' --id winarm-install {
     insmod part_gpt
     insmod ext2
     search --no-floppy --fs-uuid --set=root $ROOT_UUID
-    linux /boot/winarm/vmlinuz console=tty0 console=ttyAMA0,115200 winarm_mode=install winarm_arch=$ARCH
-    initrd /boot/winarm/initrd.img
+    linux $WINARM_PREFIX/vmlinuz console=tty0 console=ttyAMA0,115200 winarm_mode=install winarm_arch=$ARCH
+    initrd $WINARM_PREFIX/initrd.img
 }
 EOF
 chmod +x /etc/grub.d/40_winarm
