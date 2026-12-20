@@ -116,7 +116,7 @@ sync; sleep 2
 [ -b /dev/sda3 ] || fail "/dev/sda3 nao apareceu"
 status stage-particao-instaladora 94 "p3 criada"
 
-# 2) formata a particao instaladora em NTFS (install.wim > 4GB, FAT32 nao serve)
+# 2) formata a particao instaladora em FAT32 (install.wim >4GiB vai dividido em .swm)
 mkfs.vfat -F 32 -n WININSTALL /dev/sda3 >> /run/stage.log 2>&1 || fail "mkfs.vfat falhou"
 mount -o ro /dev/sda1 /mnt/root || fail "remontar root ro falhou"
 mount -t vfat /dev/sda3 /mnt/installer || fail "montar installer FAT32 falhou"
@@ -131,7 +131,24 @@ status stage-copia-ok 95 "instalador na particao FAT32"
  persist_status /mnt/installer
 umount /mnt/installer; umount /mnt/root
 
-# 3) apaga o Linux e cria MSR + particao do Windows
+# 3) boot do instalador tambem pelo ESP, ANTES de apagar o Linux:
+# se a copia falhar aqui, o Ubuntu (encolhido) ainda existe p/ recuperar
+mkdir -p /mnt/esp
+mount -t vfat /dev/sda15 /mnt/esp || fail "montar ESP (sda15) falhou"
+mount -t vfat -o ro /dev/sda3 /mnt/installer || fail "remontar instaladora p/ ESP falhou"
+  mkdir -p /mnt/esp/EFI/BOOT /mnt/esp/EFI/Microsoft/Boot
+  cp /mnt/installer/efi/boot/$BOOT_EFI /mnt/esp/EFI/BOOT/$BOOT_FALLBACK || fail "copia BOOT fallback p/ ESP falhou"
+  cp /mnt/installer/bootmgfw.efi /mnt/esp/EFI/Microsoft/Boot/bootmgfw.efi || fail "copia bootmgfw p/ ESP falhou"
+  cp -a /mnt/installer/efi/microsoft/boot/. /mnt/esp/EFI/Microsoft/Boot/ || fail "copia Microsoft/Boot p/ ESP falhou"
+  [ -f /mnt/esp/EFI/Microsoft/Boot/bcd ] || [ -f /mnt/esp/EFI/Microsoft/Boot/BCD ] || fail "BCD nao chegou ao ESP"
+  status stage-esp-ok 96 "boot Microsoft + BCD verificados no ESP"
+  cp /run/stage.log /mnt/esp/winarm-stage.log 2>/dev/null || true
+  persist_status /mnt/esp
+  umount /mnt/installer
+  log "Arquivos de boot copiados para o ESP (fallback $BOOT_FALLBACK)"
+sync; umount /mnt/esp
+
+# 4) apaga o Linux e cria MSR + particao do Windows
 sgdisk -d 1 /dev/sda >> /run/stage.log 2>&1 || fail "apagar p1 falhou"
 sgdisk -n 4:${ROOT_START}:$((WIN_START - 1)) -t 4:0c01 -c 4:MSR /dev/sda >> /run/stage.log 2>&1 || fail "criar MSR falhou"
 sgdisk -n 2:${WIN_START}:${WIN_END} -t 2:0700 -c 2:Windows /dev/sda >> /run/stage.log 2>&1 || fail "criar p2 Windows falhou"
@@ -142,24 +159,6 @@ for n in 2 3 4 15; do
 done
 log "Particoes 2/3/4/15 verificadas"
 status stage-particoes-ok 95 "MSR Windows instaladora ESP verificadas"
-
-# 4) boot do instalador tambem pelo ESP (fallback que o firmware sempre tenta)
-mkdir -p /mnt/esp
-if mount -t vfat /dev/sda15 /mnt/esp 2>/dev/null; then
-  if mount -t vfat -o ro /dev/sda3 /mnt/installer 2>/dev/null; then
-    mkdir -p /mnt/esp/EFI/BOOT /mnt/esp/EFI/Microsoft/Boot
-    cp /mnt/installer/efi/boot/$BOOT_EFI /mnt/esp/EFI/BOOT/$BOOT_FALLBACK || fail "copia BOOT fallback p/ ESP falhou"
-    cp /mnt/installer/bootmgfw.efi /mnt/esp/EFI/Microsoft/Boot/bootmgfw.efi || fail "copia bootmgfw p/ ESP falhou"
-    cp -a /mnt/installer/efi/microsoft/boot/. /mnt/esp/EFI/Microsoft/Boot/ || fail "copia Microsoft/Boot p/ ESP falhou"
-    [ -f /mnt/esp/EFI/Microsoft/Boot/bcd ] || [ -f /mnt/esp/EFI/Microsoft/Boot/BCD ] || fail "BCD nao chegou ao ESP"
-    status stage-esp-ok 96 "boot Microsoft + BCD verificados no ESP"
-    cp /run/stage.log /mnt/esp/winarm-stage.log 2>/dev/null || true
-    persist_status /mnt/esp
-    umount /mnt/installer
-    log "Arquivos de boot copiados para o ESP (fallback $BOOT_FALLBACK)"
-  fi
-  sync; umount /mnt/esp
-fi
 
 # 5) entrada UEFI para o instalador, BootOrder permanente + BootNext
 if efibootmgr -c -d /dev/sda -p 3 -L "Windows Installer" -l "\\efi\\boot\\$BOOT_EFI" >> /run/stage.log 2>&1; then
