@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WinARM — Acompanhamento da instalação</title>
+<style>
+  :root{--bg:#0b1220;--card:#131c2e;--line:#24314d;--txt:#e6edf7;--mut:#93a4bf;--acc:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
+  main{max-width:860px;margin:0 auto;padding:20px 16px 48px}
+  h1{font-size:22px;margin:8px 0 2px} .sub{color:var(--mut);font-size:14px;margin-bottom:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+  .big{font-size:40px;font-weight:700} .fase{font-size:18px;font-weight:600}
+  .bar{height:14px;background:#0a0f1c;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:12px 0}
+  .fill{height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--ok));transition:width .6s}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+  .k{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+  .v{font-size:16px;font-weight:600;margin-top:2px}
+  .alert{display:none;border-radius:12px;padding:14px 16px;font-weight:600;margin-bottom:14px}
+  .alert.warn{display:block;background:#3a2a08;border:1px solid var(--warn);color:#fde68a}
+  .alert.bad{display:block;background:#3a0d0d;border:1px solid var(--bad);color:#fecaca}
+  ol.timeline{list-style:none;margin:0;padding:0}
+  ol.timeline li{display:flex;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);align-items:flex-start}
+  ol.timeline li:last-child{border-bottom:none}
+  .dot{flex:0 0 14px;width:14px;height:14px;border-radius:50%;margin-top:3px;background:#33415e;border:2px solid var(--line)}
+  li.done .dot{background:var(--ok)} li.now .dot{background:var(--acc);box-shadow:0 0 0 4px rgba(59,130,246,.25)}
+  li .t{font-weight:600} li .d{color:var(--mut);font-size:13px}
+  li.done .t,li.now .t{color:var(--txt)} li:not(.done):not(.now) .t{color:var(--mut)}
+  button{background:var(--acc);color:#fff;border:none;border-radius:10px;padding:10px 16px;font-weight:600;cursor:pointer}
+  input{background:#0a0f1c;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%}
+  label{font-size:13px;color:var(--mut);display:block;margin:10px 0 4px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .foot{color:var(--mut);font-size:13px;line-height:1.5}
+</style>
+</head>
+<body>
+<main>
+  <h1>WinARM — acompanhamento da instalação</h1>
+  <div class="sub">Windows 11 (ARM64 ou x64) em servidor UEFI. Só evidência positiva conta como progresso: silêncio não é progresso.</div>
+  <div id="alert" class="alert"></div>
+  <section class="card">
+    <div class="fase" id="fase">Aguardando primeiro sinal…</div>
+    <div class="bar"><div class="fill" id="fill"></div></div>
+    <div class="grid">
+      <div><div class="k">Progresso</div><div class="v"><span class="big" id="pct">0</span>%</div></div>
+      <div><div class="k">Tempo decorrido</div><div class="v" id="elapsed">00:00</div></div>
+      <div><div class="k">Último sinal</div><div class="v" id="last">—</div></div>
+      <div><div class="k">Sem sinal há</div><div class="v" id="quiet">—</div></div>
+    </div>
+  </section>
+  <section class="card">
+    <div class="fase" style="margin-bottom:8px">Linha do tempo das fases</div>
+    <ol class="timeline" id="timeline"></ol>
+  </section>
+  <section class="card">
+    <div class="fase">Acompanhar pelo link (sem hospedagem)</div>
+    <p class="foot">O instalador imprime um link secreto antes de reiniciar, já com o código
+    depois do <b>#t=</b>. Abrindo esse link, esta página assina o relay público
+    <b>ntfy.sh</b> e atualiza sozinha a cada fase — mesmo depois que o SSH cair.
+    Quem tiver o link vê o andamento (só fase e porcentagem, nunca senha): trate como senha.</p>
+    <label for="topic">Código do link (tópico)</label>
+    <input id="topic" placeholder="winarm-...">
+    <div class="row"><button id="relay">Acompanhar pelo relay</button></div>
+  </section>
+  <section class="card">
+    <div class="fase">Alternativa: receptor na sua hospedagem</div>
+    <label for="url">URL do status (seu status.php na hospedagem)</label>
+    <input id="url" placeholder="https://seu-dominio.com/winarm/status.php">
+    <label for="token">Token (fica só no seu navegador, nunca no código)</label>
+    <input id="token" type="password" placeholder="token do beacon">
+    <div class="row">
+      <button id="connect">Acompanhar de verdade</button>
+      <button id="demo" style="background:#33415e">Ver demonstração</button>
+    </div>
+    <p class="foot">Checkpoints combinados: <b>5 min</b> reboot confirmado · <b>15 min</b> WinPE/Setup ·
+    <b>40 min</b> RDP. Passou de <b>12 min</b> sem sinal novo, esta página alerta:
+    hora de olhar a console serial do provedor em vez de esperar.</p>
+  </section>
+</main>
+<script>
+"use strict";
+const PHASES = [
+  ["dependencias", 5, "Dependências no Linux"],
+  ["iso", 15, "ISO oficial da Microsoft"],
+  ["drivers-ok", 40, "Drivers Virtio da arquitetura"],
+  ["preparando", 45, "autounattend + staging"],
+  ["bootwim-ok", 75, "Drivers dentro do boot.wim"],
+  ["dryrun-disparado", 90, "Dry-run (verifica e volta)"],
+  ["aguardando-confirmacao", 92, "Aguardando digitar INSTALAR"],
+  ["install-disparado", 95, "Instalação disparada (reboot)"],
+  ["stage-particoes-ok", 95, "Estágio: partições prontas"],
+  ["stage-reboot-winpe", 96, "Estágio: reboot para o WinPE"],
+  ["winpe-drvload-ok", 97, "WinPE: drivers carregados"],
+  ["setup-iniciado", 98, "Setup do Windows rodando"],
+  ["setup-retornou", 99, "Setup retornou"],
+  ["windows-pronto", 100, "Windows pronto, RDP ativo"]
+];
+const STALL_MS = 12 * 60 * 1000;
+let startAt = Date.now(), lastSignalAt = null, currentPct = 0, pollTimer = null, demoTimer = null;
+const $ = id => document.getElementById(id);
+function fmt(ms){ const s=Math.max(0,Math.floor(ms/1000)); return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0"); }
+function renderTimeline(){
+  const ol = $("timeline"); ol.innerHTML = "";
+  let nowMarked = false;
+  for (const [fase, pct, label] of PHASES){
+    const li = document.createElement("li");
+    if (currentPct >= pct) li.className = "done";
+    if (!nowMarked && currentPct < pct){ li.className = "now"; nowMarked = true; }
+    li.innerHTML = '<span class="dot"></span><span><span class="t"></span><br><span class="d"></span></span>';
+    li.querySelector(".t").textContent = label;
+    li.querySelector(".d").textContent = fase + " · " + pct + "%";
+    ol.appendChild(li);
+  }
+}
+function setStatus(fase, pct){
+  currentPct = Math.max(0, Math.min(100, Number(pct) || 0));
+  lastSignalAt = Date.now();
+  $("fase").textContent = "Fase atual: " + fase;
+  $("pct").textContent = currentPct;
+  $("fill").style.width = currentPct + "%";
+  $("last").textContent = new Date(lastSignalAt).toLocaleTimeString("pt-BR");
+  renderTimeline();
+}
+function tick(){
+  $("elapsed").textContent = fmt(Date.now() - startAt);
+  const alert = $("alert");
+  if (lastSignalAt){
+    const quiet = Date.now() - lastSignalAt;
+    $("quiet").textContent = fmt(quiet);
+    if (currentPct >= 100){ alert.className = "alert"; alert.textContent = ""; }
+    else if (quiet >= STALL_MS){
+      alert.className = "alert bad";
+      alert.textContent = "Sem sinal novo há " + fmt(quiet) + ". Isso NÃO significa que está progredindo. Olhe a console serial do provedor (grub>/WinPE/Setup) e decida: resgatar ou restaurar o backup.";
+    } else if (quiet >= STALL_MS / 2){
+      alert.className = "alert warn";
+      alert.textContent = "Sem sinal novo há " + fmt(quiet) + ". Checkpoint se aproximando: prepare a console serial.";
+    } else { alert.className = "alert"; alert.textContent = ""; }
+  }
+}
+setInterval(tick, 1000); renderTimeline(); tick();
+async function poll(url, token){
+  try{
+    const sep = url.includes("?") ? "&" : "?";
+    const r = await fetch(url + sep + "token=" + encodeURIComponent(token), {cache:"no-store"});
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    if (d && d.fase) setStatus(d.fase, d.pct);
+  }catch(e){
+    $("fase").textContent = "Receptor não respondeu (" + e.message + ") — tentando de novo…";
+  }
+}
+$("connect").addEventListener("click", () => {
+  const url = $("url").value.trim(), token = $("token").value.trim();
+  if (!url){ alert("Informe a URL do status.php"); return; }
+  clearInterval(pollTimer); clearInterval(demoTimer);
+  startAt = Date.now(); lastSignalAt = null;
+  poll(url, token);
+  pollTimer = setInterval(() => poll(url, token), 15000);
+});
+$("demo").addEventListener("click", () => {
+  clearInterval(pollTimer); clearInterval(demoTimer);
+  startAt = Date.now(); let i = 0;
+  const step = () => {
+    if (i >= PHASES.length){ clearInterval(demoTimer); return; }
+    setStatus(PHASES[i][0], PHASES[i][1]); i++;
+  };
+  step(); demoTimer = setInterval(step, 1400);
+});
+// --- relay ntfy.sh: historico + SSE em tempo real, sem backend ---
+let relaySource = null;
+function parseRelayMessage(text){
+  try{ const d = JSON.parse(text); if (d && d.fase) return [d.fase, d.pct]; }catch(e){}
+  const m = /fase=([a-z0-9-]+)\s+pct=(\d+)/i.exec(text || "");
+  return m ? [m[1], Number(m[2])] : null;
+}
+async function connectRelay(topic){
+  if (!/^[A-Za-z0-9_-]+$/.test(topic)){ alert("Código do link inválido"); return; }
+  clearInterval(pollTimer); clearInterval(demoTimer);
+  if (relaySource) relaySource.close();
+  startAt = Date.now(); lastSignalAt = null; currentPct = 0;
+  $("fase").textContent = "Conectando ao relay… aguardando primeiro sinal";
+  try{
+    const r = await fetch("https://ntfy.sh/" + topic + "/json?poll=1&since=12h", {cache:"no-store"});
+    if (r.ok){
+      const lines = (await r.text()).trim().split("\n").filter(Boolean);
+      for (const line of lines){
+        try{ const ev = JSON.parse(line); const p = parseRelayMessage(ev.message);
+          if (p) setStatus(p[0], p[1]); }catch(e){}
+      }
+    }
+  }catch(e){ /* sem historico: o SSE abaixo ainda entrega o proximo sinal */ }
+  relaySource = new EventSource("https://ntfy.sh/" + topic + "/sse");
+  relaySource.onmessage = ev => {
+    try{ const d = JSON.parse(ev.data); const p = parseRelayMessage(d.message);
+      if (p) setStatus(p[0], p[1]); }catch(e){}
+  };
+  relaySource.onerror = () => {
+    if (currentPct < 100) $("fase").textContent = "Relay reconectando… último sinal vale até chegar outro";
+  };
+}
+$("relay").addEventListener("click", () => connectRelay($("topic").value.trim()));
+const q = new URLSearchParams(location.search);
+const frag = new URLSearchParams(location.hash.replace(/^#/, ""));
+if (frag.get("t")){ $("topic").value = frag.get("t"); connectRelay(frag.get("t")); }
+if (q.get("status")){ $("url").value = q.get("status"); $("token").value = q.get("token") || ""; $("connect").click(); }
+if (q.get("demo") === "1"){ $("demo").click(); }
+</script>
+</body>
+</html>

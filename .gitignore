@@ -1,0 +1,20 @@
+# segredos e dados locais: nunca commitar
+config.php
+receiver/config.php
+receiver/status-data.json
+status-data.json
+credenciais-windows.txt
+beacon.txt
+winarm-beacon.txt
+.env
+
+# imagens e artefatos grandes
+*.iso
+*.zip
+iso-extract/
+drivers/
+staging/
+
+# lixo de teste
+__pycache__/
+*.pyc

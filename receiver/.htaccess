@@ -1,0 +1,4 @@
+# O status so sai pelo status.php (com token); o arquivo de dados, nao.
+<FilesMatch "^(status-data\.json|config\.php)$">
+    Require all denied
+</FilesMatch>
