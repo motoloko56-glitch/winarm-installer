@@ -214,6 +214,19 @@ rm -rf "$WORK/iso-extract"
 cp "$WORK/staging/autounattend.xml" "$WORK/iso-extract/autounattend.xml"
 cp -a "$WORK/staging/\$WinPEDriver\$" "$WORK/iso-extract/"
 [ -f "$WORK/beacon.txt" ] && cp "$WORK/beacon.txt" "$WORK/iso-extract/winarm-beacon.txt" || true
+# Particao instaladora sera FAT32 (padrao de midia USB que o BCD da ISO
+# aceita; NTFS + ESP separado deu 0xc00000bb em 2026-12-20). install.wim
+# >4GiB precisa ser dividido em .swm.
+if [ -f "$WORK/iso-extract/sources/install.wim" ]; then
+  _wimsz=$(stat -c%s "$WORK/iso-extract/sources/install.wim")
+  if [ "$_wimsz" -gt 4000000000 ]; then
+    status split-wim 60 "dividindo install.wim para FAT32"
+    wimlib-imagex split "$WORK/iso-extract/sources/install.wim" \
+      "$WORK/iso-extract/sources/install.swm" 3800
+    rm -f "$WORK/iso-extract/sources/install.wim"
+    ls -lh "$WORK/iso-extract/sources/"install*.swm
+  fi
+fi
 du -sh "$WORK/iso-extract"
 status iso-extraida 62 "iso-extract pronta"
 

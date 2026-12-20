@@ -69,7 +69,7 @@ sgdisk -p /dev/sda >> /run/stage.log 2>&1 || true
 
 mount -o ro /dev/sda1 /mnt/root || fail "nao montou /dev/sda1 (root ext4)"
 BASE=/mnt/root/root/oracle-winarm
-[ -f "$BASE/iso-extract/sources/install.wim" ] || fail "install.wim nao encontrado"
+[ -f "$BASE/iso-extract/sources/install.wim" ] || [ -f "$BASE/iso-extract/sources/install.swm" ] || fail "install.wim/swm nao encontrado"
 [ -f "$BASE/iso-extract/efi/boot/$BOOT_EFI" ] || fail "$BOOT_EFI nao encontrado (ISO da arquitetura errada?)"
 [ -f "$BASE/staging/autounattend.xml" ] || fail "autounattend.xml nao encontrado"
 log "Arquivos do instalador OK: $(du -sh $BASE/iso-extract 2>/dev/null | cut -f1)"
@@ -117,18 +117,17 @@ sync; sleep 2
 status stage-particao-instaladora 94 "p3 criada"
 
 # 2) formata a particao instaladora em NTFS (install.wim > 4GB, FAT32 nao serve)
-mkfs.ntfs -Q -L WININSTALL /dev/sda3 >> /run/stage.log 2>&1 || fail "mkfs.ntfs falhou"
-modprobe ntfs3 2>/dev/null || insmod /lib/modules/ntfs3.ko 2>/dev/null || true
+mkfs.vfat -F 32 -n WININSTALL /dev/sda3 >> /run/stage.log 2>&1 || fail "mkfs.vfat falhou"
 mount -o ro /dev/sda1 /mnt/root || fail "remontar root ro falhou"
-ntfs-3g /dev/sda3 /mnt/installer || mount -t ntfs3 -o rw /dev/sda3 /mnt/installer || fail "montar installer NTFS falhou"
+mount -t vfat /dev/sda3 /mnt/installer || fail "montar installer FAT32 falhou"
 log "Copiando instalador do Windows para a particao instaladora..."
 status stage-copia 94 "copiando instalador para p3"
 cp -a /mnt/root/root/oracle-winarm/iso-extract/. /mnt/installer/ || fail "copia do instalador falhou"
 cp /mnt/root/root/oracle-winarm/staging/autounattend.xml /mnt/installer/autounattend.xml || fail "copia autounattend falhou"
 sync
-[ -f /mnt/installer/sources/install.wim ] || fail "install.wim nao chegou na particao instaladora"
+[ -f /mnt/installer/sources/install.wim ] || [ -f /mnt/installer/sources/install.swm ] || fail "install.wim/swm nao chegou na particao instaladora"
 log "Copia OK: $(du -sh /mnt/installer 2>/dev/null | cut -f1)"
-status stage-copia-ok 95 "install.wim na particao instaladora"
+status stage-copia-ok 95 "instalador na particao FAT32"
  persist_status /mnt/installer
 umount /mnt/installer; umount /mnt/root
 
@@ -147,11 +146,13 @@ status stage-particoes-ok 95 "MSR Windows instaladora ESP verificadas"
 # 4) boot do instalador tambem pelo ESP (fallback que o firmware sempre tenta)
 mkdir -p /mnt/esp
 if mount -t vfat /dev/sda15 /mnt/esp 2>/dev/null; then
-  if ntfs-3g -o ro /dev/sda3 /mnt/installer 2>/dev/null; then
+  if mount -t vfat -o ro /dev/sda3 /mnt/installer 2>/dev/null; then
     mkdir -p /mnt/esp/EFI/BOOT /mnt/esp/EFI/Microsoft/Boot
-    cp /mnt/installer/efi/boot/$BOOT_EFI /mnt/esp/EFI/BOOT/$BOOT_FALLBACK 2>/dev/null || true
-    cp /mnt/installer/bootmgfw.efi /mnt/esp/EFI/Microsoft/Boot/bootmgfw.efi 2>/dev/null || true
-    cp -a /mnt/installer/efi/microsoft/boot/. /mnt/esp/EFI/Microsoft/Boot/ 2>/dev/null || true
+    cp /mnt/installer/efi/boot/$BOOT_EFI /mnt/esp/EFI/BOOT/$BOOT_FALLBACK || fail "copia BOOT fallback p/ ESP falhou"
+    cp /mnt/installer/bootmgfw.efi /mnt/esp/EFI/Microsoft/Boot/bootmgfw.efi || fail "copia bootmgfw p/ ESP falhou"
+    cp -a /mnt/installer/efi/microsoft/boot/. /mnt/esp/EFI/Microsoft/Boot/ || fail "copia Microsoft/Boot p/ ESP falhou"
+    [ -f /mnt/esp/EFI/Microsoft/Boot/bcd ] || [ -f /mnt/esp/EFI/Microsoft/Boot/BCD ] || fail "BCD nao chegou ao ESP"
+    status stage-esp-ok 96 "boot Microsoft + BCD verificados no ESP"
     cp /run/stage.log /mnt/esp/winarm-stage.log 2>/dev/null || true
     persist_status /mnt/esp
     umount /mnt/installer
@@ -178,7 +179,7 @@ BOOTORDER_READBACK=$(efibootmgr 2>/dev/null | awk -F': ' '/BootOrder/{print $2}'
 status stage-bootorder-lido 96 "BootOrder=$BOOTORDER_READBACK"
 
 # guarda o log na particao instaladora
-if ntfs-3g /dev/sda3 /mnt/installer 2>/dev/null || mount -t ntfs3 -o rw /dev/sda3 /mnt/installer 2>/dev/null; then
+if mount -t vfat /dev/sda3 /mnt/installer 2>/dev/null; then
   cp /run/stage.log /mnt/installer/winarm-stage.log 2>/dev/null
   persist_status /mnt/installer
   sync; umount /mnt/installer

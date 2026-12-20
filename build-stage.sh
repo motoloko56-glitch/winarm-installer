@@ -40,7 +40,7 @@ copy_bin() {
     cp -L "$loader" "$ROOTFS$loader" || true
   fi
 }
-for t in sgdisk e2fsck resize2fs mkfs.ntfs efibootmgr ntfs-3g; do
+for t in sgdisk e2fsck resize2fs mkfs.ntfs mkfs.vfat efibootmgr ntfs-3g; do
   copy_bin "$(command -v "$t")"
 done
 
@@ -98,6 +98,13 @@ EOF
 chmod +x /etc/grub.d/40_winarm
 # grub-reboot precisa de GRUB_DEFAULT=saved
 sed -i 's/^GRUB_DEFAULT=.*/GRUB_DEFAULT=saved/' /etc/default/grub
+# timeout visivel: sem isso nao da para interromper o GRUB na console serial
+if grep -q '^GRUB_TIMEOUT=' /etc/default/grub; then
+  sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=10/' /etc/default/grub
+else
+  echo 'GRUB_TIMEOUT=10' >> /etc/default/grub
+fi
+sed -i 's/^GRUB_TIMEOUT_STYLE=.*/GRUB_TIMEOUT_STYLE=menu/' /etc/default/grub
 grep -q '^GRUB_SAVEDEFAULT' /etc/default/grub || echo 'GRUB_SAVEDEFAULT=false' >> /etc/default/grub
 update-grub
 grub-set-default 0
