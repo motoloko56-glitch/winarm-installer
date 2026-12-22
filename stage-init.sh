@@ -39,7 +39,13 @@ persist_status() {  # $1 = diretorio montado
 }
 
 finish() {
-  # grava o log no root (se montavel) e reinicia
+  # grava o log na particao BOOT (sda16, sempre existe) e no root
+  mkdir -p /mnt/bootpart
+  if mount /dev/sda16 /mnt/bootpart 2>/dev/null; then
+    cp /run/stage.log /mnt/bootpart/winarm-stage.log 2>/dev/null || true
+    cp /run/status.txt /mnt/bootpart/winarm-status.txt 2>/dev/null || true
+    sync; umount /mnt/bootpart
+  fi
   if mount -o rw /dev/sda1 /mnt/root 2>/dev/null; then
     mkdir -p /mnt/root/root/oracle-winarm
     cat /run/stage.log >> /mnt/root/root/oracle-winarm/stage.log 2>/dev/null
